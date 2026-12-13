@@ -1,0 +1,33 @@
+"""Configuracion leida de variables de entorno (o del archivo .env)."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # AWS / Bedrock
+    aws_region: str = "us-east-1"
+    aws_profile: str | None = None
+    # Perfil de inferencia de Nova Lite (en us-east-1 tambien sirve "amazon.nova-lite-v1:0")
+    bedrock_model_id: str = "us.amazon.nova-lite-v1:0"
+    max_tokens: int = 3000
+    temperature: float = 0.2
+
+    # true = no llama a AWS y devuelve un ejemplo fijo (para que el frontend avance sin credenciales)
+    modo_simulado: bool = False
+
+    # Limites de entrada
+    max_mb_archivo: int = 10
+    max_caracteres_texto: int = 60_000
+    max_paginas_como_imagen: int = 5  # PDF escaneado: paginas que se envian como imagen
+
+    # CORS: origenes del frontend separados por coma ("*" en desarrollo)
+    cors_origenes: str = "*"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
