@@ -1,0 +1,20 @@
+[project]
+name = "cuatrocero-backend"
+version = "0.1.0"
+description = "Backend del asistente de tramites accesibles (Hackathon AWS, equipo CuatroCero)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.44.23",
+    "fastapi>=0.168.0",
+    "pydantic-settings>=2.16.4",
+    "pymupdf>=2.2",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
