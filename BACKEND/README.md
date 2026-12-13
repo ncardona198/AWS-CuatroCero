@@ -1,6 +1,13 @@
 # BACKEND – Asistente de trámites accesibles (CuatroCero)
 
-API en **Python + FastAPI** que recibe un trámite (PDF, imagen o texto) y, con **Amazon Nova Lite** (Bedrock vía `boto3`), devuelve una guía paso a paso en lenguaje ciudadano con el contrato JSON acordado. El gestor de paquetes es **uv**.
+API en **Python + FastAPI** que recibe un trámite (PDF, imagen o texto) y devuelve una guía paso a paso en lenguaje ciudadano, siguiendo el contrato JSON acordado. El gestor de paquetes es **uv**.
+
+Hay dos modelos de IA intercambiables con la variable `IA_PROVEEDOR` del `.env`:
+
+| `IA_PROVEEDOR` | Modelo | Qué necesita |
+|---|---|---|
+| `nova_api` (por defecto) | Nova 2 Lite (`nova-2-lite-v1`) en la API directa de Amazon Nova | Clave gratuita de nova.amazon.com/dev-apis, sin cuenta de AWS ni tarjeta |
+| `bedrock` | Amazon Nova Lite en AWS Bedrock | Cuenta de AWS con método de pago y la AWS CLI configurada |
 
 ## Puesta en marcha
 
@@ -12,15 +19,35 @@ uv run uvicorn app.main:app --reload
 ```
 
 - Documentación interactiva: http://127.0.0.1:8000/docs
-- Salud: `GET /api/salud`
+- Salud: `GET /api/salud` (muestra el proveedor y el modelo activos)
 
-Para trabajar **sin AWS** (por ejemplo, el frontend), pon `MODO_SIMULADO=true` en `.env`: el endpoint devuelve la guía de ejemplo de la beca.
+Para trabajar **sin ninguna IA** (por ejemplo, el frontend), pon `MODO_SIMULADO=true` en `.env`: el endpoint devuelve la guía de ejemplo de la beca.
 
-## Credenciales de AWS
+### Nova API (recomendado para el hackatón)
 
-1. Inicia sesión con la AWS CLI (`aws login` o `aws configure`) y pon el nombre del perfil en `AWS_PROFILE`.
-2. Habilita el acceso a **Amazon Nova Lite** en la consola de Bedrock (región `us-east-1`).
-3. El usuario o rol necesita el permiso `bedrock:InvokeModel` sobre el modelo o perfil de inferencia.
+1. Entra a https://nova.amazon.com/dev-apis con tu cuenta de Amazon y presiona **Generate Key**.
+2. En `.env`: `IA_PROVEEDOR=nova_api`, `NOVA_API_KEY=tu_clave` y `MODO_SIMULADO=false`.
+
+El límite gratuito de Nova 2 Lite es de 20 solicitudes por minuto y 500 por día. **Nunca subas tu `.env` al repositorio.**
+
+### AWS Bedrock (Nova Lite)
+
+1. Inicia sesión con la AWS CLI (`aws login --profile cuatrocero`) y pon `AWS_PROFILE=cuatrocero`.
+2. En `.env`: `IA_PROVEEDOR=bedrock`.
+3. El usuario necesita el permiso `bedrock:InvokeModel` sobre el modelo o el perfil de inferencia.
+
+### Windows: error "Acceso denegado (os error 5)" al usar `uv run`
+
+Algunos PC (por antivirus o políticas corporativas) bloquean el `python.exe` del entorno virtual. En ese caso, instala las dependencias en el Python que trae uv y úsalo directamente:
+
+```cmd
+set PY=%APPDATA%\uv\python\cpython-3.12-windows-x86_64-none\python.exe
+uv pip install --python "%PY%" --break-system-packages -r requirements.txt
+"%PY%" -m pytest
+"%PY%" -m uvicorn app.main:app --reload
+```
+
+`requirements.txt` se genera desde `uv.lock` con `uv export --no-hashes --no-emit-project -o requirements.txt`. Regenéralo cada vez que agregues una dependencia con `uv add`.
 
 ## Endpoint
 
@@ -65,16 +92,19 @@ Respuesta `200`:
 }
 ```
 
-Errores: `400` sin entrada · `413` archivo muy grande · `422` formato no soportado · `429` límite de Bedrock · `502/503` problema con la IA o las credenciales.
+Errores: `400` sin entrada · `413` archivo muy grande · `422` formato no soportado · `429` límite del proveedor de IA · `502/503` problema con la IA o con la clave/credenciales.
 
 ## Cómo funciona
 
-1. **`app/extraccion.py`**: un PDF con texto se lee con PyMuPDF. Un PDF escaneado (casi sin texto) se convierte en imágenes de sus primeras 5 páginas. Las imágenes se envían tal cual, porque Nova Lite es multimodal.
-2. **`app/ia.py`**: llama a la API `Converse` obligando al modelo a usar una herramienta cuyo `inputSchema` es el contrato JSON (salida estructurada). Luego valida el resultado con Pydantic y reintenta una vez si no cumple.
+1. **`app/extraccion.py`**: un PDF con texto se lee con PyMuPDF. Un PDF escaneado (casi sin texto) se convierte en imágenes de sus primeras 5 páginas. Las imágenes se envían tal cual, porque ambos modelos leen imágenes.
+2. **`app/ia.py`**: un cliente por proveedor.
+   - **Nova API** (formato OpenAI) pide `response_format` con el JSON Schema del contrato. Si la API no lo acepta, prueba con `json_object` y luego sin formato (el schema también va en el prompt), y recuerda cuál funcionó.
+   - **Bedrock** obliga a Nova a usar una herramienta cuyo `inputSchema` es el contrato.
+   - En los dos casos el resultado se valida con Pydantic y se reintenta una vez si no cumple.
 3. **`app/schemas.py`**: el contrato. Si se cambia un campo, hay que avisar al frontend.
 
 ## Pruebas
 
 ```bash
-uv run pytest
+uv run pytest      # no llaman a ninguna IA
 ```
