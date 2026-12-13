@@ -1,15 +1,17 @@
-"""Llamada a Amazon Nova Lite (Bedrock, API Converse) con salida JSON estricta.
+"""Modelos de IA que convierten un tramite en la guia paso a paso.
 
-Se obliga al modelo a "usar una herramienta" cuyo inputSchema es el contrato JSON;
-asi la respuesta llega como un objeto estructurado y se valida con Pydantic.
+Hay dos proveedores intercambiables (variable IA_PROVEEDOR del .env):
+- "nova_api": API directa de Amazon Nova (clave gratis en nova.amazon.com/dev-apis, sin tarjeta). Modelo: Nova 2 Lite.
+- "bedrock":  Amazon Nova en AWS Bedrock (requiere cuenta de AWS).
+
+Ambos fuerzan una salida JSON con el contrato y el resultado se valida con Pydantic.
 """
 
+import base64
 import json
 import logging
 import re
 
-import boto3
-from botocore.config import Config
 from pydantic import ValidationError
 
 from .config import Settings
@@ -17,8 +19,6 @@ from .extraccion import ContenidoDocumento
 from .schemas import AnalisisDocumento
 
 log = logging.getLogger(__name__)
-
-NOMBRE_HERRAMIENTA = "entregar_guia_tramite"
 
 PROMPT_SISTEMA = """Eres un asistente que traduce tramites del Estado y documentos burocraticos a lenguaje ciudadano.
 Tu publico: personas mayores, personas con baja alfabetizacion o con discapacidad visual.
@@ -31,11 +31,12 @@ Reglas:
 - "requiere_respuesta" es true solo si la persona debe escribir un dato propio; en ese caso da un "placeholder" util. Si es false, "placeholder" es "".
 - "tiempo_estimado" es una estimacion realista para completar la guia (ej. "5 minutos").
 - No inventes requisitos que no esten en el documento. Si algo no esta claro, dilo en la explicacion.
-- Responde SIEMPRE llamando a la herramienta "entregar_guia_tramite"."""
+- Responde solo con el JSON pedido."""
 
+INSTRUCCION_USUARIO = "Convierte este documento en una guia paso a paso en lenguaje ciudadano."
 
-def _schema_herramienta() -> dict:
-    """JSON Schema plano (sin $ref) a partir del modelo Pydantic."""
+def schema_contrato(quitar: set[str] = frozenset()) -> dict:
+    """JSON Schema plano (sin $ref ni titles) del contrato, opcionalmente sin algunas claves."""
     schema = AnalisisDocumento.model_json_schema()
     defs = schema.pop("$defs", {})
 
@@ -43,7 +44,7 @@ def _schema_herramienta() -> dict:
         if isinstance(nodo, dict):
             if "$ref" in nodo:
                 return resolver(defs[nodo["$ref"].split("/")[-1]])
-            return {k: resolver(v) for k, v in nodo.items() if k != "title"}
+            return {k: resolver(v) for k, v in nodo.items() if k != "title" and k not in quitar}
         if isinstance(nodo, list):
             return [resolver(v) for v in nodo]
         return nodo
@@ -52,74 +53,189 @@ def _schema_herramienta() -> dict:
 
 
 class ErrorIA(RuntimeError):
-    """El modelo no respondio o no devolvio un JSON valido."""
+    """Fallo del modelo de IA, con el codigo HTTP que debe devolver la API."""
+
+    def __init__(self, mensaje: str, status: int = 502):
+        super().__init__(mensaje)
+        self.status = status
 
 
-class ClienteNova:
-    def __init__(self, settings: Settings):
-        self.s = settings
-        sesion = boto3.Session(profile_name=settings.aws_profile, region_name=settings.aws_region)
+def _extraer_json(texto: str) -> dict:
+    coincidencia = re.search(r"\{.*\}", texto or "", re.DOTALL)
+    if not coincidencia:
+        raise ValueError("El modelo no devolvio JSON.")
+    return json.loads(coincidencia.group(0))
+
+
+def _validar(datos: dict) -> AnalisisDocumento:
+    analisis = AnalisisDocumento.model_validate(datos)
+    for i, paso in enumerate(analisis.pasos, start=1):  # numeracion limpia
+        paso.numero = i
+        if not paso.requiere_respuesta:
+            paso.placeholder = ""
+    return analisis
+
+
+class ClienteIA:
+    """Base: reintenta una vez si la respuesta no cumple el contrato."""
+
+    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:  # pragma: no cover
+        raise NotImplementedError
+
+    def analizar(self, contenido: ContenidoDocumento) -> AnalisisDocumento:
+        ultimo_error: Exception | None = None
+        for intento in range(2):
+            try:
+                return _validar(self._pedir_json(contenido))
+            except (ValidationError, ValueError) as exc:
+                log.warning("Respuesta invalida del modelo (intento %s): %s", intento + 1, exc)
+                ultimo_error = exc
+        raise ErrorIA(f"No se pudo obtener una guia valida del modelo: {ultimo_error}")
+
+
+# --------------------------------------------------------------------------- Nova API (api.nova.amazon.com)
+class ClienteNovaAPI(ClienteIA):
+    """API directa de Amazon Nova, compatible con el formato de OpenAI. Clave gratis en nova.amazon.com/dev-apis."""
+
+    # Formas de pedir JSON, de la mas estricta a la mas simple; se recuerda la primera que acepte la API
+    _FORMATOS = ("json_schema", "json_object", "ninguno")
+
+    def __init__(self, s: Settings):
+        from openai import OpenAI
+
+        if not s.nova_api_key:
+            raise ErrorIA("Falta NOVA_API_KEY en el .env.", status=503)
+        self.s = s
+        self.cliente = OpenAI(api_key=s.nova_api_key, base_url=s.nova_api_url, timeout=120, max_retries=2)
+        self.schema = schema_contrato()
+        self._formato_ok: str | None = None
+
+    def _response_format(self, formato: str) -> dict | None:
+        if formato == "json_schema":
+            return {"type": "json_schema", "json_schema": {"name": "guia_tramite", "schema": self.schema}}
+        if formato == "json_object":
+            return {"type": "json_object"}
+        return None
+
+    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:
+        from openai import APIConnectionError, APIStatusError, BadRequestError
+
+        partes: list[dict] = []
+        for formato, datos in contenido.imagenes:
+            url = f"data:image/{formato};base64,{base64.b64encode(datos).decode()}"
+            partes.append({"type": "image_url", "image_url": {"url": url}})
+        if contenido.texto.strip():
+            partes.append({"type": "text", "text": f"Documento del tramite:\n<documento>\n{contenido.texto}\n</documento>"})
+        partes.append({"type": "text", "text": INSTRUCCION_USUARIO})
+
+        # El schema tambien va en el prompt, por si la API no acepta response_format
+        sistema = f"{PROMPT_SISTEMA}\n\nDevuelve un unico objeto JSON que cumpla este JSON Schema:\n{json.dumps(self.schema, ensure_ascii=False)}"
+        mensajes = [{"role": "system", "content": sistema}, {"role": "user", "content": partes}]
+
+        formatos = (self._formato_ok,) if self._formato_ok else self._FORMATOS
+        for formato in formatos:
+            extra = {}
+            rf = self._response_format(formato)
+            if rf:
+                extra["response_format"] = rf
+            try:
+                respuesta = self.cliente.chat.completions.create(
+                    model=self.s.nova_modelo,
+                    messages=mensajes,
+                    temperature=self.s.temperature,
+                    max_tokens=self.s.max_tokens,
+                    **extra,
+                )
+            except BadRequestError as exc:
+                if formato != "ninguno" and self._formato_ok is None:
+                    log.info("La API no acepto response_format=%s; se prueba el siguiente (%s)", formato, exc)
+                    continue
+                log.error("Solicitud rechazada por Nova: %s", exc)
+                raise ErrorIA("Nova rechazo la solicitud (revisa el tamano o el formato del documento).", 422) from exc
+            except APIStatusError as exc:
+                log.error("Error de Nova %s: %s", exc.status_code, exc)
+                if exc.status_code == 429:
+                    raise ErrorIA("Se alcanzo el limite de solicitudes de Nova. Intenta en un minuto.", 429) from exc
+                if exc.status_code in (401, 403):
+                    raise ErrorIA("La clave de Nova no es valida o no tiene acceso a este modelo.", 503) from exc
+                raise ErrorIA("El servicio de IA respondio con un error.") from exc
+            except APIConnectionError as exc:
+                raise ErrorIA("No se pudo conectar con la API de Nova.") from exc
+
+            self._formato_ok = formato
+            return _extraer_json(respuesta.choices[0].message.content or "")
+        raise ErrorIA("La API de Nova no acepto ningun formato de respuesta.")
+
+
+# --------------------------------------------------------------------------- Bedrock (Nova)
+NOMBRE_HERRAMIENTA = "entregar_guia_tramite"
+
+
+class ClienteBedrock(ClienteIA):
+    def __init__(self, s: Settings):
+        import boto3
+        from botocore.config import Config
+
+        self.s = s
+        sesion = boto3.Session(profile_name=s.aws_profile or None, region_name=s.aws_region)
         self.cliente = sesion.client(
             "bedrock-runtime", config=Config(read_timeout=120, retries={"max_attempts": 3, "mode": "adaptive"})
         )
 
-    def _mensaje_usuario(self, contenido: ContenidoDocumento) -> list[dict]:
-        bloques: list[dict] = []
-        for formato, datos in contenido.imagenes:
-            bloques.append({"image": {"format": formato, "source": {"bytes": datos}}})
-        texto = contenido.texto.strip()
-        if texto:
-            bloques.append({"text": f"Documento del tramite:\n<documento>\n{texto}\n</documento>"})
-        bloques.append({"text": "Convierte este documento en una guia paso a paso en lenguaje ciudadano."})
-        return [{"role": "user", "content": bloques}]
+    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
-    def _llamar(self, mensajes: list[dict]) -> dict:
-        respuesta = self.cliente.converse(
-            modelId=self.s.bedrock_model_id,
-            system=[{"text": PROMPT_SISTEMA}],
-            messages=mensajes,
-            inferenceConfig={"maxTokens": self.s.max_tokens, "temperature": self.s.temperature},
-            toolConfig={
-                "tools": [
-                    {
+        bloques: list[dict] = [
+            {"image": {"format": formato, "source": {"bytes": datos}}} for formato, datos in contenido.imagenes
+        ]
+        if contenido.texto.strip():
+            bloques.append({"text": f"Documento del tramite:\n<documento>\n{contenido.texto}\n</documento>"})
+        bloques.append({"text": INSTRUCCION_USUARIO})
+
+        try:
+            respuesta = self.cliente.converse(
+                modelId=self.s.bedrock_model_id,
+                system=[{"text": PROMPT_SISTEMA}],
+                messages=[{"role": "user", "content": bloques}],
+                inferenceConfig={"maxTokens": self.s.max_tokens, "temperature": self.s.temperature},
+                toolConfig={
+                    "tools": [{
                         "toolSpec": {
                             "name": NOMBRE_HERRAMIENTA,
                             "description": "Entrega la guia del tramite en el formato exacto que usa la aplicacion.",
-                            "inputSchema": {"json": _schema_herramienta()},
+                            "inputSchema": {"json": schema_contrato()},
                         }
-                    }
-                ],
-                "toolChoice": {"tool": {"name": NOMBRE_HERRAMIENTA}},
-            },
-        )
-        bloques = respuesta["output"]["message"]["content"]
-        for bloque in bloques:
+                    }],
+                    "toolChoice": {"tool": {"name": NOMBRE_HERRAMIENTA}},
+                },
+            )
+        except NoCredentialsError as exc:
+            raise ErrorIA("El servidor no tiene credenciales de AWS configuradas.", 503) from exc
+        except ClientError as exc:
+            codigo = exc.response.get("Error", {}).get("Code", "")
+            log.error("Error de Bedrock: %s", exc)
+            if codigo in ("ThrottlingException", "ServiceQuotaExceededException"):
+                raise ErrorIA("Hay muchas solicitudes. Intenta de nuevo en unos segundos.", 429) from exc
+            if codigo == "AccessDeniedException":
+                raise ErrorIA("Sin acceso al modelo en Bedrock. Revisa permisos.", 503) from exc
+            raise ErrorIA("El servicio de IA respondio con un error.") from exc
+        except BotoCoreError as exc:
+            raise ErrorIA("No se pudo conectar con Bedrock.") from exc
+
+        bloques_resp = respuesta["output"]["message"]["content"]
+        for bloque in bloques_resp:
             if "toolUse" in bloque:
                 return bloque["toolUse"]["input"]
-        # Respaldo: si el modelo respondio en texto, se busca el JSON dentro
-        texto = "".join(b.get("text", "") for b in bloques)
-        coincidencia = re.search(r"\{.*\}", texto, re.DOTALL)
-        if not coincidencia:
-            raise ErrorIA("El modelo no devolvio la guia en formato JSON.")
-        return json.loads(coincidencia.group(0))
+        return _extraer_json("".join(b.get("text", "") for b in bloques_resp))
 
-    def analizar(self, contenido: ContenidoDocumento) -> AnalisisDocumento:
-        mensajes = self._mensaje_usuario(contenido)
-        ultimo_error: Exception | None = None
-        for intento in range(2):  # un reintento si el JSON no cumple el contrato
-            try:
-                datos = self._llamar(mensajes)
-                analisis = AnalisisDocumento.model_validate(datos)
-                # Se normaliza la numeracion por si el modelo se salta numeros
-                for i, paso in enumerate(analisis.pasos, start=1):
-                    paso.numero = i
-                    if not paso.requiere_respuesta:
-                        paso.placeholder = ""
-                return analisis
-            except (ValidationError, json.JSONDecodeError, ErrorIA) as exc:
-                log.warning("Respuesta invalida del modelo (intento %s): %s", intento + 1, exc)
-                ultimo_error = exc
-        raise ErrorIA(f"No se pudo obtener una guia valida del modelo: {ultimo_error}")
+
+def crear_cliente(s: Settings) -> ClienteIA:
+    proveedor = s.ia_proveedor.lower().strip()
+    if proveedor == "nova_api":
+        return ClienteNovaAPI(s)
+    if proveedor == "bedrock":
+        return ClienteBedrock(s)
+    raise ErrorIA(f"IA_PROVEEDOR desconocido: {s.ia_proveedor}. Usa 'nova_api' o 'bedrock'.", 503)
 
 
 RESPUESTA_SIMULADA = AnalisisDocumento.model_validate(

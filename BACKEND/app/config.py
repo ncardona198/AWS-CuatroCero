@@ -8,6 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # Proveedor de IA: "nova_api" (API directa de Nova, gratis) o "bedrock" (Nova en AWS, requiere cuenta)
+    ia_proveedor: str = "nova_api"
+
+    # Nova API directa (clave en https://nova.amazon.com/dev-apis)
+    nova_api_key: str | None = None
+    nova_api_url: str = "https://api.nova.amazon.com/v1"
+    nova_modelo: str = "nova-2-lite-v1"  # limite gratis: 20 solicitudes/min y 500/dia
+
     # AWS / Bedrock
     aws_region: str = "us-east-1"
     aws_profile: str | None = None
