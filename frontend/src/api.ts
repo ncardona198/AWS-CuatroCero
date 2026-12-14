@@ -1,6 +1,7 @@
 import { normalizarGuia, type Guia } from "./types";
 
-export const TAMANO_MAXIMO_BYTES = 10 * 1024 * 1024;
+// Lambda (y su Function URL) acepta como maximo 6 MB por peticion: 5 MB deja margen al multipart.
+export const TAMANO_MAXIMO_BYTES = 5 * 1024 * 1024;
 export const TIPOS_PERMITIDOS = ["application/pdf", "image/png", "image/jpeg"] as const;
 export const EXTENSIONES_PERMITIDAS = ".pdf,.png,.jpg,.jpeg";
 const TIEMPO_LIMITE_MS = 60_000;
@@ -24,7 +25,7 @@ export function validarArchivo(archivo: { name: string; type: string; size: numb
     return "Ese tipo de archivo no sirve. Sube un PDF, PNG o JPG.";
   }
   if (archivo.size > TAMANO_MAXIMO_BYTES) {
-    return "El archivo pesa más de 10 MB. Prueba con uno más liviano o pega el texto.";
+    return "El archivo pesa más de 5 MB. Prueba con uno más liviano o pega el texto.";
   }
   return null;
 }

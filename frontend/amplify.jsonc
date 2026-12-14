@@ -1,0 +1,9 @@
+{
+  "name": "cuatrocero",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": ".output/public"
+  },
+  "spa_fallback": "/index.html"
+}

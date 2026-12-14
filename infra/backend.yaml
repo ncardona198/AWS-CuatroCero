@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "CuatroCero - backend FastAPI en Lambda (imagen de contenedor + Function URL)"
+
+Parameters:
+  ImageUri:
+    Type: String
+    Description: URI de la imagen en ECR (repo:tag) que se despliega.
+  CorsOrigenes:
+    Type: String
+    Default: "*"
+    Description: Origenes permitidos por CORS, separados por coma.
+  IaProveedor:
+    Type: String
+    Default: bedrock
+    AllowedValues: [bedrock, nova_api]
+  ModoSimulado:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  Memoria:
+    Type: Number
+    Default: 1536
+  Timeout:
+    Type: Number
+    Default: 120
+  MaxMbArchivo:
+    Type: Number
+    Default: 5
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/cuatrocero-backend
+      RetentionInDays: 7
+
+  RolEjecucion:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cuatrocero-backend-role
+      Description: "Rol de ejecucion del backend CuatroCero (logs + Bedrock Nova Lite)"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: bedrock-nova-lite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  # Perfil de inferencia cross-region (us.*) y el modelo base en cada region destino.
+                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.amazon.nova-lite-v1:0
+                  - arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0
+      Tags:
+        - Key: Project
+          Value: cuatrocero
+
+  Funcion:
+    Type: AWS::Lambda::Function
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: cuatrocero-backend
+      Description: "API FastAPI del asistente de tramites accesibles (CuatroCero)"
+      PackageType: Image
+      Code:
+        ImageUri: !Ref ImageUri
+      Role: !GetAtt RolEjecucion.Arn
+      MemorySize: !Ref Memoria
+      Timeout: !Ref Timeout
+      Architectures: [x86_64]
+      Environment:
+        Variables:
+          IA_PROVEEDOR: !Ref IaProveedor
+          MODO_SIMULADO: !Ref ModoSimulado
+          CORS_ORIGENES: !Ref CorsOrigenes
+          MAX_MB_ARCHIVO: !Ref MaxMbArchivo
+          AWS_LWA_ASYNC_INIT: "true"
+          BEDROCK_MODEL_ID: us.amazon.nova-lite-v1:0
+      Tags:
+        - Key: Project
+          Value: cuatrocero
+
+  UrlFuncion:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Funcion.Arn
+      AuthType: NONE
+      # Sin Cors aqui a proposito: FastAPI (CORSMiddleware) ya las emite y, si la
+      # Function URL tambien las agrega, el navegador recibe cabeceras duplicadas.
+
+  PermisoUrlPublica:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunctionUrl
+      FunctionName: !GetAtt Funcion.Arn
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  # Lambda exige tambien este permiso para invocar por Function URL publica.
+  PermisoInvocarPorUrl:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt Funcion.Arn
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  FunctionUrl:
+    Description: URL publica del backend
+    Value: !GetAtt UrlFuncion.FunctionUrl
+  FunctionName:
+    Value: !Ref Funcion
+  RolArn:
+    Value: !GetAtt RolEjecucion.Arn
