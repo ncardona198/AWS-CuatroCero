@@ -26,6 +26,13 @@ Parameters:
   MaxMbArchivo:
     Type: Number
     Default: 5
+  NovaApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: >-
+      Clave de la API directa de Nova (solo si IaProveedor=nova_api).
+      Se deja vacia cuando se usa bedrock, que se autentica con el rol IAM.
 
 Resources:
   LogGroup:
@@ -84,6 +91,7 @@ Resources:
           MODO_SIMULADO: !Ref ModoSimulado
           CORS_ORIGENES: !Ref CorsOrigenes
           MAX_MB_ARCHIVO: !Ref MaxMbArchivo
+          NOVA_API_KEY: !Ref NovaApiKey
           AWS_LWA_ASYNC_INIT: "true"
           BEDROCK_MODEL_ID: us.amazon.nova-lite-v1:0
       Tags:
