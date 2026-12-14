@@ -14,9 +14,17 @@
 ![uv](https://img.shields.io/badge/uv-DE5FE9?style=flat&logo=uv&logoColor=white)
 ![Bun](https://img.shields.io/badge/Bun-000000?style=flat&logo=bun&logoColor=white)
 
-### 🚀 ¡Prueba la aplicación en vivo!
+---
 
-**[PENDIENTE: enlace a la app publicada]**
+<div align="center">
+
+### 🚀 **¡Prueba la aplicación en vivo!**
+
+Puedes acceder directamente a la interfaz de usuario desplegada aquí:
+
+### 👉 🌐 **[Abrir Aplicación - Trámite Fácil](https://cuatrocero.amplify.app/)** 🌐 👈
+
+</div>
 
 ---
 
