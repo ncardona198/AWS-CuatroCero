@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Perfil de inferencia de Nova Lite (en us-east-1 tambien sirve "amazon.nova-lite-v1:0")
     bedrock_model_id: str = "us.amazon.nova-lite-v1:0"
     max_tokens: int = 3000
+    # Tiempo maximo para todo el analisis con IA (llamadas y reintentos). Debe ser MENOR que el limite
+    # del frontend (60 s en frontend/src/api.ts) para que el usuario reciba un mensaje claro.
+    ia_tiempo_max_s: int = 45
     temperature: float = 0.2
 
     # true = no llama a AWS y devuelve un ejemplo fijo (para que el frontend avance sin credenciales)
