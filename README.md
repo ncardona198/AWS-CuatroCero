@@ -70,6 +70,12 @@ Un asistente que toma un trámite o documento difícil y lo **explica paso a pas
  Frontend: un paso por pantalla, voz, letra grande y hoja resumen
 ```
 
+### Arquitectura real en AWS
+
+![Arquitectura AWS de CuatroCero](docs/arquitectura-aws.png)
+
+> Recursos desplegados en la cuenta del proyecto (us-east-2). Versión interactiva: [`docs/arquitectura-aws.html`](docs/arquitectura-aws.html).
+
 ## 🖥️ Interfaz de Usuario y Experiencia Ciudadana
 
 ### 1. Ingreso del documento
