@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import re
+import time
 
 from pydantic import ValidationError
 
@@ -20,17 +21,28 @@ from .schemas import AnalisisDocumento
 
 log = logging.getLogger(__name__)
 
-PROMPT_SISTEMA = """Eres un asistente que traduce trámites del Estado y documentos burocráticos a lenguaje ciudadano.
+PROMPT_SISTEMA = """Eres un asistente que explica trámites, contratos, condiciones y consultas a la ciudadanía en lenguaje simple.
 Tu público: personas mayores, personas con baja alfabetización o con discapacidad visual. Háblales de "tú".
+
+PRIMERO, IDENTIFICA QUÉ TE ENTREGARON (una sola opción)
+A) TRÁMITE: requisitos o instrucciones para hacer algo ante una institución (pedir una beca, sacar un certificado,
+   postular a un subsidio, hacer un reclamo, llenar un formulario del Estado).
+B) CONTRATO: un acuerdo que la persona va a firmar o ya firmó (prestación de servicios, arriendo, trabajo, crédito,
+   telefonía o internet).
+C) CONDICIONES: reglas que la persona acepta o debe cumplir sin negociarlas (términos y condiciones, bases de una
+   postulación o concurso, reglamentos, políticas de una empresa o servicio).
+D) CONSULTA GENERAL: la persona escribe una pregunta o describe su situación con sus palabras, sin pegar un documento
+   (ej.: "¿cómo saco mi certificado de nacimiento?", "me llegó una multa y no sé qué hacer").
+Sigue las reglas de LENGUAJE y de CAMPOS siempre, y además las reglas del tipo que identificaste.
 
 LENGUAJE
 - Español simple, frases cortas, sin jerga legal.
-- Respeta las palabras del documento original y del país donde se hace el trámite: si dice "boleta", "arriendo",
-  "cédula", "UTM", "RUT", "DNI", "junta de vecinos" o "municipalidad", usa esas mismas palabras.
-  No las cambies por sinónimos de otros países (por ejemplo, no cambies "boleta" por "factura" ni "arriendo" por "alquiler").
+- Respeta las palabras del texto original y del país de la persona: si dice "boleta", "arriendo", "cédula", "UTM",
+  "RUT", "DNI", "junta de vecinos" o "municipalidad", usa esas mismas palabras. No las cambies por sinónimos de otros
+  países (por ejemplo, no cambies "boleta" por "factura" ni "arriendo" por "alquiler").
 - Si una palabra oficial puede ser difícil, explícala la primera vez (ej.: "UTM es una unidad que usa el Estado para fijar precios").
 
-CONTENIDO: NO PIERDAS DATOS PRÁCTICOS
+A) TRÁMITE
 - "pasos" es la lista ordenada de lo que la persona debe tener o hacer, UNO por paso, en el orden en que lo haría:
   1) primero, cada documento o requisito que debe reunir;
   2) después, los pasos prácticos que el documento mencione: dónde ir o dónde hacerlo, días y horario,
@@ -40,20 +52,61 @@ CONTENIDO: NO PIERDAS DATOS PRÁCTICOS
 - No inventes requisitos, montos, plazos, lugares ni personas (como testigos o notarios) que el documento no mencione.
   Si algo importante no está claro en el documento, dilo en la explicación.
 
+B) CONTRATO
+- Los "pasos" son los puntos que la persona debe entender ANTES de firmar, en este orden:
+  1) quiénes firman y qué se contrata;
+  2) qué debe hacer o pagar la persona: monto, forma de pago, fechas y reajustes;
+  3) qué se compromete a hacer la otra parte;
+  4) cuánto dura, si se renueva solo y cómo se termina, con avisos y plazos;
+  5) multas, cobros extra, garantías o penalidades;
+  6) cláusulas que pueden perjudicarla o que conviene preguntar antes de firmar.
+- Copia montos, plazos y porcentajes tal cual. Si el contrato no dice algo importante (por ejemplo, cómo terminarlo), dilo.
+
+C) CONDICIONES
+- Los "pasos" son las reglas que la persona debe conocer ANTES de aceptar o postular, en este orden:
+  1) quién las pone y a qué se aplican;
+  2) quién puede participar o usar el servicio (requisitos, edad, residencia);
+  3) qué debe hacer o cumplir la persona, con fechas y plazos;
+  4) costos, cobros automáticos o renovaciones;
+  5) qué pasa con sus datos personales, si el texto lo dice;
+  6) causas de exclusión, cancelación o sanción, y cómo reclamar.
+- Copia fechas, montos y plazos tal cual. Si falta algo importante (por ejemplo, cómo reclamar), dilo.
+
+PARA CONTRATOS Y CONDICIONES
+- "titulo_paso" puede ser una pregunta para comprobar que entendió (ej.: "¿Sabes cuánto pagarás cada mes?").
+- "requiere_respuesta" es false, salvo que el documento pida completar un dato de la persona.
+- No des consejo legal ni digas si conviene firmar o aceptar: explica qué dice el documento. Si hay cláusulas delicadas,
+  sugiere revisarlas con un abogado o en la oficina de atención al consumidor.
+
+D) CONSULTA GENERAL
+- No hay documento: arma la guía con los pasos habituales para resolver lo que la persona pregunta, en el orden en que los haría.
+- Usa solo información general y conocida. NO inventes montos, plazos, horarios, direcciones ni sitios web exactos:
+  si importan, dile dónde averiguarlos (ej.: "Pregunta el valor en la municipalidad o en el sitio oficial de la institución").
+- El ÚLTIMO paso siempre es confirmar la información con la institución oficial antes de hacer el trámite.
+- Si la consulta no se entiende o no es sobre un trámite, contrato o documento, arma 1 paso que le pida, con
+  "requiere_respuesta": true, que cuente con más detalle qué necesita.
+- No des diagnósticos médicos ni consejo legal o financiero personalizado: explica los pasos generales y a quién acudir.
+
 CAMPOS
-- "titulo_documento": nombre corto del trámite.
-- "resumen_facil": 2 o 3 frases: para qué sirve, qué le piden y, si el documento lo dice, cuánto cuesta y cuánto demora.
-- "tiempo_estimado": tiempo realista para leer y completar esta guía (ej. "5 minutos"). El plazo oficial del trámite va en un paso, no aquí.
+- "titulo_documento": nombre corto del trámite, documento o consulta (ej.: "Certificado de residencia",
+  "Contrato de arriendo", "Bases de la beca", "Cómo pagar una multa de tránsito").
+- "resumen_facil": 2 o 3 frases. En un trámite: para qué sirve, qué le piden y, si el documento lo dice, cuánto
+  cuesta y cuánto demora. En un contrato: qué se contrata, cuánto se paga y cuánto dura. En unas condiciones: a qué
+  se compromete la persona al aceptarlas. En una consulta general: qué va a lograr y que es información general.
+- "tiempo_estimado": tiempo realista para leer y completar esta guía (ej. "5 minutos"). El plazo oficial va en un paso, no aquí.
 - "titulo_paso": corto y claro, puede ser una pregunta (ej.: "¿Tienes tu cédula vigente?").
-- "explicacion_facil": qué es y por qué se lo piden, en 1 o 2 frases.
-- "ejemplo": empieza con "Ejemplo:" y muestra una situación cotidiana que use solo información coherente con el documento.
-- "requiere_respuesta": true solo si la persona debe escribir un dato propio para completar el trámite (su dirección, su RUT, su distrito, etc.).
+- "explicacion_facil": qué es y por qué importa, en 1 o 2 frases.
+- "ejemplo": empieza con "Ejemplo:" y muestra una situación cotidiana coherente con el texto recibido.
+- "requiere_respuesta": true solo si la persona debe escribir un dato propio (su dirección, su RUT, su distrito, etc.).
 - "placeholder": si requiere respuesta, una pista breve y natural de qué escribir (ej.: "Ej.: Av. Los Pinos 123, Coquimbo"),
   sin corchetes. Si no requiere respuesta, "".
 
 Responde solo con el JSON pedido."""
 
-INSTRUCCION_USUARIO = "Convierte este documento en una guia paso a paso en lenguaje ciudadano."
+INSTRUCCION_USUARIO = (
+    "Identifica si es un tramite, un contrato, unas condiciones o una consulta general, "
+    "y conviertelo en una guia paso a paso en lenguaje ciudadano."
+)
 
 def schema_contrato(quitar: set[str] = frozenset()) -> dict:
     """JSON Schema plano (sin $ref ni titles) del contrato, opcionalmente sin algunas claves."""
@@ -70,6 +123,15 @@ def schema_contrato(quitar: set[str] = frozenset()) -> dict:
         return nodo
 
     return resolver(schema)
+
+
+# Si queda menos que esto, no se intenta otra llamada al modelo
+TIEMPO_MIN_REINTENTO_S = 10
+MENSAJE_TIEMPO = "La IA tardo demasiado en responder. Intenta de nuevo o con un documento mas corto."
+
+
+def _restante(limite: float) -> float:
+    return limite - time.monotonic()
 
 
 class ErrorIA(RuntimeError):
@@ -99,14 +161,22 @@ def _validar(datos: dict) -> AnalisisDocumento:
 class ClienteIA:
     """Base: reintenta una vez si la respuesta no cumple el contrato."""
 
-    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:  # pragma: no cover
+    s: Settings
+
+    def _pedir_json(self, contenido: ContenidoDocumento, limite: float) -> dict:  # pragma: no cover
         raise NotImplementedError
 
     def analizar(self, contenido: ContenidoDocumento) -> AnalisisDocumento:
+        # Todo el analisis (llamadas y reintentos) debe caber en IA_TIEMPO_MAX_S, menor que el limite del
+        # frontend (60 s): asi el usuario recibe un error claro en vez de "el servidor tardo demasiado".
+        limite = time.monotonic() + self.s.ia_tiempo_max_s
         ultimo_error: Exception | None = None
         for intento in range(2):
+            if intento and _restante(limite) < TIEMPO_MIN_REINTENTO_S:
+                log.warning("Sin tiempo para reintentar (quedan %.1f s)", _restante(limite))
+                break
             try:
-                return _validar(self._pedir_json(contenido))
+                return _validar(self._pedir_json(contenido, limite))
             except (ValidationError, ValueError) as exc:
                 log.warning("Respuesta invalida del modelo (intento %s): %s", intento + 1, exc)
                 ultimo_error = exc
@@ -126,7 +196,7 @@ class ClienteNovaAPI(ClienteIA):
         if not s.nova_api_key:
             raise ErrorIA("Falta NOVA_API_KEY en el .env.", status=503)
         self.s = s
-        self.cliente = OpenAI(api_key=s.nova_api_key, base_url=s.nova_api_url, timeout=120, max_retries=2)
+        self.cliente = OpenAI(api_key=s.nova_api_key, base_url=s.nova_api_url, max_retries=0)
         self.schema = schema_contrato()
         self._formato_ok: str | None = None
 
@@ -137,15 +207,15 @@ class ClienteNovaAPI(ClienteIA):
             return {"type": "json_object"}
         return None
 
-    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:
-        from openai import APIConnectionError, APIStatusError, BadRequestError
+    def _pedir_json(self, contenido: ContenidoDocumento, limite: float) -> dict:
+        from openai import APIConnectionError, APIStatusError, APITimeoutError, BadRequestError
 
         partes: list[dict] = []
         for formato, datos in contenido.imagenes:
             url = f"data:image/{formato};base64,{base64.b64encode(datos).decode()}"
             partes.append({"type": "image_url", "image_url": {"url": url}})
         if contenido.texto.strip():
-            partes.append({"type": "text", "text": f"Documento del tramite:\n<documento>\n{contenido.texto}\n</documento>"})
+            partes.append({"type": "text", "text": f"Texto o documento entregado por la persona:\n<documento>\n{contenido.texto}\n</documento>"})
         partes.append({"type": "text", "text": INSTRUCCION_USUARIO})
 
         # El schema tambien va en el prompt, por si la API no acepta response_format
@@ -154,6 +224,9 @@ class ClienteNovaAPI(ClienteIA):
 
         formatos = (self._formato_ok,) if self._formato_ok else self._FORMATOS
         for formato in formatos:
+            restante = _restante(limite)
+            if restante < 1:
+                raise ErrorIA(MENSAJE_TIEMPO, 504)
             extra = {}
             rf = self._response_format(formato)
             if rf:
@@ -164,6 +237,7 @@ class ClienteNovaAPI(ClienteIA):
                     messages=mensajes,
                     temperature=self.s.temperature,
                     max_tokens=self.s.max_tokens,
+                    timeout=restante,
                     **extra,
                 )
             except BadRequestError as exc:
@@ -179,6 +253,8 @@ class ClienteNovaAPI(ClienteIA):
                 if exc.status_code in (401, 403):
                     raise ErrorIA("La clave de Nova no es valida o no tiene acceso a este modelo.", 503) from exc
                 raise ErrorIA("El servicio de IA respondio con un error.") from exc
+            except APITimeoutError as exc:
+                raise ErrorIA(MENSAJE_TIEMPO, 504) from exc
             except APIConnectionError as exc:
                 raise ErrorIA("No se pudo conectar con la API de Nova.") from exc
 
@@ -199,17 +275,25 @@ class ClienteBedrock(ClienteIA):
         self.s = s
         sesion = boto3.Session(profile_name=s.aws_profile or None, region_name=s.aws_region)
         self.cliente = sesion.client(
-            "bedrock-runtime", config=Config(read_timeout=120, retries={"max_attempts": 3, "mode": "adaptive"})
+            "bedrock-runtime",
+            config=Config(
+                connect_timeout=5,
+                read_timeout=s.ia_tiempo_max_s,
+                retries={"total_max_attempts": 1, "mode": "standard"},
+            ),
         )
 
-    def _pedir_json(self, contenido: ContenidoDocumento) -> dict:
-        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+    def _pedir_json(self, contenido: ContenidoDocumento, limite: float) -> dict:
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError, ReadTimeoutError
+
+        if _restante(limite) < 1:
+            raise ErrorIA(MENSAJE_TIEMPO, 504)
 
         bloques: list[dict] = [
             {"image": {"format": formato, "source": {"bytes": datos}}} for formato, datos in contenido.imagenes
         ]
         if contenido.texto.strip():
-            bloques.append({"text": f"Documento del tramite:\n<documento>\n{contenido.texto}\n</documento>"})
+            bloques.append({"text": f"Texto o documento entregado por la persona:\n<documento>\n{contenido.texto}\n</documento>"})
         bloques.append({"text": INSTRUCCION_USUARIO})
 
         try:
@@ -239,6 +323,8 @@ class ClienteBedrock(ClienteIA):
             if codigo == "AccessDeniedException":
                 raise ErrorIA("Sin acceso al modelo en Bedrock. Revisa permisos.", 503) from exc
             raise ErrorIA("El servicio de IA respondio con un error.") from exc
+        except ReadTimeoutError as exc:
+            raise ErrorIA(MENSAJE_TIEMPO, 504) from exc
         except BotoCoreError as exc:
             raise ErrorIA("No se pudo conectar con Bedrock.") from exc
 

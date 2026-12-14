@@ -111,3 +111,62 @@ def test_cliente_nova_prueba_otro_formato_si_rechaza_json_schema():
     cliente.analizar(ContenidoDocumento(texto="hola"))
     cliente.analizar(ContenidoDocumento(texto="otra vez"))
     assert formatos == ["json_schema", "json_object", "json_object"]  # recuerda el formato que funciono
+
+
+def test_nova_timeout_devuelve_504():
+    import httpx
+    from openai import APITimeoutError
+
+    from app.ia import ErrorIA
+
+    cliente = ClienteNovaAPI(Settings(nova_api_key="falsa", modo_simulado=False))
+
+    def crear(**kw):
+        assert 0 < kw["timeout"] <= 45  # cada llamada usa solo el tiempo que queda
+        raise APITimeoutError(request=httpx.Request("POST", "https://api.nova.amazon.com/v1/chat/completions"))
+
+    cliente.cliente = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=crear)))
+    try:
+        cliente.analizar(ContenidoDocumento(texto="hola"))
+        raise AssertionError("deberia fallar")
+    except ErrorIA as exc:
+        assert exc.status == 504
+
+
+def test_no_reintenta_si_no_queda_tiempo(monkeypatch):
+    """Si la primera respuesta es invalida y ya no queda tiempo, no se hace una segunda llamada."""
+    import app.ia as ia
+
+    cliente = ClienteNovaAPI(Settings(nova_api_key="falsa", modo_simulado=False, ia_tiempo_max_s=45))
+    reloj = {"t": 1000.0}
+    monkeypatch.setattr(ia.time, "monotonic", lambda: reloj["t"])
+    llamadas = []
+
+    def crear(**kw):
+        llamadas.append(kw)
+        reloj["t"] += 40  # la primera llamada consume 40 de los 45 s
+        return _respuesta_openai("esto no es json")
+
+    cliente.cliente = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=crear)))
+    try:
+        cliente.analizar(ContenidoDocumento(texto="hola"))
+        raise AssertionError("deberia fallar")
+    except ia.ErrorIA:
+        pass
+    assert len(llamadas) == 1
+
+
+def test_cliente_bedrock_se_configura_sin_reintentos_largos():
+    from app.ia import ClienteBedrock
+
+    cliente = ClienteBedrock(Settings(ia_proveedor="bedrock", aws_region="us-east-1", ia_tiempo_max_s=45))
+    assert cliente.cliente.meta.config.read_timeout == 45
+
+
+def test_prompt_cubre_los_cuatro_tipos():
+    from app.ia import INSTRUCCION_USUARIO, PROMPT_SISTEMA
+
+    for tipo in ("A) TRÁMITE", "B) CONTRATO", "C) CONDICIONES", "D) CONSULTA GENERAL"):
+        assert tipo in PROMPT_SISTEMA
+    assert "No des consejo legal" in PROMPT_SISTEMA
+    assert "consulta general" in INSTRUCCION_USUARIO
