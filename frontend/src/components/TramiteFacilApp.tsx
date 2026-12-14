@@ -5,6 +5,16 @@ import { ActionBar } from "@/components/ActionBar";
 import { GuideScreen } from "@/components/GuideScreen";
 import { Logo } from "@/components/Logo";
 import { AnalyzingScreen, ErrorScreen } from "@/components/StatusScreens";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { SummaryScreen } from "@/components/SummaryScreen";
 import { UploadScreen } from "@/components/UploadScreen";
 import { useBigText } from "@/hooks/useBigText";
@@ -30,6 +40,7 @@ export function TramiteFacilApp() {
   const [detalleError, setDetalleError] = useState("");
   const [listo, setListo] = useState(false);
   const [aviso, setAviso] = useState<{ titulo: string; detalle: string } | null>(null);
+  const [confirmarReinicio, setConfirmarReinicio] = useState(false);
   const relojAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Aviso suave y temporal: informa sin bloquear.
@@ -200,13 +211,25 @@ export function TramiteFacilApp() {
 
   const empezarDeNuevo = useCallback(() => {
     limpiarEspera();
+    detener();
+    setConfirmarReinicio(false);
     setGuia(null);
     setRespuestas({});
     setIndice(0);
     setArchivo(null);
     setTexto("");
     setPantalla("inicio");
-  }, [limpiarEspera]);
+    window.scrollTo({ top: 0 });
+  }, [limpiarEspera, detener]);
+
+  // Desde el logo o la barra de ayudas. Si hay una guía en curso, se pide confirmación
+  // para no perder las respuestas por un toque accidental.
+  const hayAlgoQueBorrar =
+    Boolean(guia) || Boolean(archivo) || texto.trim().length > 0 || pantalla !== "inicio";
+  const pedirReinicio = useCallback(() => {
+    if (guia) setConfirmarReinicio(true);
+    else empezarDeNuevo();
+  }, [guia, empezarDeNuevo]);
 
   const siguiente = useCallback(() => {
     if (!guia || !pasoActual) return;
@@ -244,7 +267,7 @@ export function TramiteFacilApp() {
 
       <header className="border-b border-border bg-card print:hidden">
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 sm:px-6">
-          <Logo />
+          <Logo onInicio={pedirReinicio} />
           <p className="hidden text-base text-muted-foreground sm:block">
             Tu trámite, explicado en simple
           </p>
@@ -314,12 +337,32 @@ export function TramiteFacilApp() {
           enResumen={pantalla === "resumen"}
           resumenDisponible={Boolean(guia && guia.pasos.length > 0)}
           onResumen={() => setPantalla(pantalla === "resumen" ? "guia" : "resumen")}
+          puedeReiniciar={hayAlgoQueBorrar}
+          onReiniciar={pedirReinicio}
         />
       </div>
 
       <p aria-live="polite" className="sr-only">
         {anuncio}
       </p>
+
+      <AlertDialog open={confirmarReinicio} onOpenChange={setConfirmarReinicio}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-2xl">¿Empezar de nuevo?</AlertDialogTitle>
+            <AlertDialogDescription className="text-lg">
+              Se borrarán la guía actual y las respuestas que escribiste. Podrás subir otro
+              documento.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-12 text-lg">No, seguir aquí</AlertDialogCancel>
+            <AlertDialogAction className="min-h-12 text-lg" onClick={empezarDeNuevo}>
+              Sí, empezar de nuevo
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div
         role="status"

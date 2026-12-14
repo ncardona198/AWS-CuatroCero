@@ -1,4 +1,12 @@
-import { ALargeSmall, FileText, ListChecks, Square, Volume2, VolumeX } from "lucide-react";
+import {
+  ALargeSmall,
+  FileText,
+  ListChecks,
+  RotateCcw,
+  Square,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -10,6 +18,8 @@ interface Props {
   enResumen: boolean;
   resumenDisponible: boolean;
   onResumen: () => void;
+  puedeReiniciar: boolean;
+  onReiniciar: () => void;
 }
 
 const boton =
@@ -25,6 +35,8 @@ export function ActionBar({
   enResumen,
   resumenDisponible,
   onResumen,
+  puedeReiniciar,
+  onReiniciar,
 }: Props) {
   const sinVoz = vozSoportada === false;
   const IconoVoz = sinVoz ? VolumeX : hablando ? Square : Volume2;
@@ -38,18 +50,18 @@ export function ActionBar({
       <p className="mb-3 hidden text-sm font-semibold tracking-wide text-muted-foreground uppercase xl:block">
         Ayudas
       </p>
-      <div className="mx-auto grid max-w-xl grid-cols-3 gap-1 xl:flex xl:max-w-none xl:flex-col xl:gap-3">
+      <div className="mx-auto grid max-w-2xl grid-cols-4 gap-1 xl:flex xl:max-w-none xl:flex-col xl:gap-3">
         <button
           type="button"
           onClick={onEscuchar}
           disabled={sinVoz}
           aria-pressed={hablando}
-          className={cn(
-            boton,
-            "xl:bg-primary xl:text-primary-foreground xl:hover:bg-primary/90",
-          )}
+          className={cn(boton, "xl:bg-primary xl:text-primary-foreground xl:hover:bg-primary/90")}
         >
-          <IconoVoz className="size-6 shrink-0 text-primary xl:text-primary-foreground" aria-hidden="true" />
+          <IconoVoz
+            className="size-6 shrink-0 text-primary xl:text-primary-foreground"
+            aria-hidden="true"
+          />
           <span className="min-w-0">{sinVoz ? "Sin voz" : hablando ? "Detener" : "Escuchar"}</span>
         </button>
 
@@ -58,7 +70,10 @@ export function ActionBar({
           onClick={onLetra}
           className={cn(boton, "xl:bg-letra xl:text-letra-foreground xl:hover:bg-letra/90")}
         >
-          <ALargeSmall className="size-6 shrink-0 text-letra xl:text-letra-foreground" aria-hidden="true" />
+          <ALargeSmall
+            className="size-6 shrink-0 text-letra xl:text-letra-foreground"
+            aria-hidden="true"
+          />
           <span className="min-w-0">
             Letra grande
             <span className="sr-only xl:not-sr-only xl:block xl:text-sm xl:font-medium xl:opacity-90">
@@ -76,6 +91,16 @@ export function ActionBar({
         >
           <IconoResumen className="size-6 shrink-0 text-success-strong" aria-hidden="true" />
           <span className="min-w-0">{enResumen ? "Ver pasos" : "Ver resumen"}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onReiniciar}
+          disabled={!puedeReiniciar}
+          className={cn(boton, "xl:border xl:border-border xl:bg-card")}
+        >
+          <RotateCcw className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0">Empezar de nuevo</span>
         </button>
       </div>
       {sinVoz && (
