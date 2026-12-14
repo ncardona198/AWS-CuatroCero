@@ -199,7 +199,7 @@ Si un PC con restricciones bloquea el Python del entorno virtual, sigue la secci
 </blockquote>
 
 <blockquote>
-  <img src="https://flagcdn.com/w20/mx.png" width="16" style="vertical-align: middle;" /> <strong>Luis Eduardo Rello Cal y Mayor</strong> <em>(Project Manager)</em>
+  <img src="https://flagcdn.com/w20/mx.png" width="16" style="vertical-align: middle;" /> <strong>Luis Eduardo Rello CalyMayor</strong> <em>(Project Manager)</em>
   <div style="margin-top: 8px;">
     <a href="https://www.linkedin.com/in/luis-rello-cal-y-mayor-a77b07183/"><img src="https://img.shields.io/badge/LinkedIn-%230A66C2.svg?style=flat&logo=linkedin&logoColor=white" /></a> · 
     <a href="https://github.com/RelloMayor"><img src="https://img.shields.io/badge/GitHub-%23121011.svg?style=flat&logo=github&logoColor=white" /></a>
