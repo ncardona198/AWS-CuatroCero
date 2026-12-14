@@ -82,6 +82,32 @@ hay que correr el script:
 bash infra/desplegar-backend.sh
 ```
 
+## Variables y claves (dónde va el `.env`)
+
+Hay dos proveedores de IA y **solo uno necesita clave**:
+
+| `IA_PROVEEDOR` | Autenticación | Clave |
+|---|---|---|
+| `bedrock` (actual) | rol IAM `cuatrocero-backend-role` con `bedrock:InvokeModel` | **ninguna** |
+| `nova_api` | `NOVA_API_KEY` de https://nova.amazon.com/dev-apis | en `NOVA_API_KEY` |
+
+El contenedor **nunca lee un `.env` en AWS**: `config.py` usa `env_file=".env"`
+solo para desarrollo local. En Lambda, la configuración llega por variables de
+entorno del stack.
+
+- **Local**: `cp BACKEND/.env.example BACKEND/.env` y pon ahí tus valores (git
+  ignora `.env`).
+- **Lambda**: `infra/desplegar-backend.sh` lee `NOVA_API_KEY` del entorno o de
+  `BACKEND/.env` y lo pasa como parámetro `NoEcho` del stack, que termina como
+  variable de entorno de la función. No hay que subir el `.env` a ningún lado.
+
+Cambiar de proveedor:
+
+```bash
+IA_PROVEEDOR=nova_api bash infra/desplegar-backend.sh   # usa NOVA_API_KEY
+IA_PROVEEDOR=bedrock   bash infra/desplegar-backend.sh   # sin clave
+```
+
 ## Comandos utiles
 
 ```bash

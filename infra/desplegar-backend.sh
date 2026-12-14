@@ -4,9 +4,10 @@
 # Uso:
 #   bash infra/desplegar-backend.sh                 # despliegue normal
 #   CORS_ORIGENES="https://x.amplify.app" bash infra/desplegar-backend.sh
+#   IA_PROVEEDOR=nova_api bash infra/desplegar-backend.sh   # usa NOVA_API_KEY
 #   TAG=v2 bash infra/desplegar-backend.sh          # tag de imagen manual
 #
-# Requiere: aws cli autenticado (aws login --profile cuatrocero), docker, curl.
+# Requiere: aws cli autenticado (perfil demo-cf), docker, curl.
 set -euo pipefail
 
 REGION="${REGION:-us-east-2}"
@@ -20,6 +21,15 @@ MAX_MB_ARCHIVO="${MAX_MB_ARCHIVO:-5}"
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${TAG:-$(git -C "$RAIZ" rev-parse --short HEAD 2>/dev/null || echo v1)-$(date +%H%M%S)}"
+
+# Clave de la API directa de Nova: solo hace falta si IA_PROVEEDOR=nova_api.
+# Se toma de la variable de entorno o de BACKEND/.env (que git ignora); nunca
+# se escribe en el repositorio. Con IA_PROVEEDOR=bedrock queda vacia.
+if [ -z "${NOVA_API_KEY:-}" ] && [ -f "$RAIZ/BACKEND/.env" ]; then
+  NOVA_API_KEY="$(sed -n 's/^[[:space:]]*NOVA_API_KEY[[:space:]]*=[[:space:]]*//p' "$RAIZ/BACKEND/.env" \
+    | tail -1 | tr -d '"'"'"'[:space:]')"
+fi
+NOVA_API_KEY="${NOVA_API_KEY:-}"
 
 aws() { command aws --profile "$PROFILE" --region "$REGION" "$@"; }
 
@@ -66,7 +76,8 @@ aws cloudformation deploy \
       CorsOrigenes="$CORS_ORIGENES" \
       IaProveedor="$IA_PROVEEDOR" \
       ModoSimulado="$MODO_SIMULADO" \
-      MaxMbArchivo="$MAX_MB_ARCHIVO"
+      MaxMbArchivo="$MAX_MB_ARCHIVO" \
+      NovaApiKey="$NOVA_API_KEY"
 
 URL="$(aws cloudformation describe-stacks --stack-name "$STACK" \
   --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text)"
