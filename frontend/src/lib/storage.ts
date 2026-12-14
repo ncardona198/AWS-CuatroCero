@@ -37,7 +37,6 @@ export function borrar(tipo: Tipo, clave: string): void {
 export const CLAVES = {
   letra: "tramite-facil:letra",
   respuestas: "tramite-facil:respuestas",
-  demo: "tramite-facil:demo",
   autoLeer: "tramite-facil:auto-leer",
   guia: "tramite-facil:guia",
   indice: "tramite-facil:indice",

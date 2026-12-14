@@ -25,7 +25,7 @@ export function TramiteFacilApp() {
   const [respuestas, setRespuestas] = useState<Respuestas>({});
   const [archivo, setArchivo] = useState<File | null>(null);
   const [texto, setTexto] = useState("");
-  const [demo, setDemo] = useState(true);
+  const [demo, setDemo] = useState(false);
   const [autoLeer, setAutoLeer] = useState(false);
   const [detalleError, setDetalleError] = useState("");
   const [listo, setListo] = useState(false);
@@ -60,8 +60,9 @@ export function TramiteFacilApp() {
   );
 
   // Recupera preferencias, respuestas y la última guía de esta pestaña.
+  // El modo demostración no se recuerda a propósito: cada visita empieza usando
+  // la IA real, y quien quiera la guía de muestra tiene el botón "Probar con un ejemplo".
   useEffect(() => {
-    if (leer<boolean>("local", CLAVES.demo) === false) setDemo(false);
     if (leer<boolean>("local", CLAVES.autoLeer) === true) setAutoLeer(true);
     const guardada = leer<unknown>("session", CLAVES.guia);
     if (guardada) {
@@ -81,7 +82,6 @@ export function TramiteFacilApp() {
 
   useEffect(() => {
     if (!listo) return;
-    guardar("local", CLAVES.demo, demo);
     guardar("local", CLAVES.autoLeer, autoLeer);
     guardar("local", CLAVES.respuestas, respuestas);
     if (guia) {
@@ -93,7 +93,7 @@ export function TramiteFacilApp() {
       borrar("session", CLAVES.indice);
       borrar("session", CLAVES.pantalla);
     }
-  }, [listo, demo, autoLeer, respuestas, guia, indice, pantalla]);
+  }, [listo, autoLeer, respuestas, guia, indice, pantalla]);
 
   const pasoActual = guia?.pasos[indice];
   const totalPasos = guia?.pasos.length ?? 0;
@@ -118,7 +118,8 @@ export function TramiteFacilApp() {
   }, [pantalla, guia, pasoActual, indice, totalPasos, respuestas, fecha, detalleError]);
 
   // La voz se corta al cambiar de paso o de pantalla; la lectura automática es opcional.
-  const textoPaso = pantalla === "guia" && pasoActual ? textoDelPaso(pasoActual, indice, totalPasos) : "";
+  const textoPaso =
+    pantalla === "guia" && pasoActual ? textoDelPaso(pasoActual, indice, totalPasos) : "";
   useEffect(() => {
     detener();
     if (autoLeer && textoPaso) hablar(textoPaso);
@@ -244,7 +245,9 @@ export function TramiteFacilApp() {
       <header className="border-b border-border bg-card print:hidden">
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 sm:px-6">
           <Logo />
-          <p className="hidden text-base text-muted-foreground sm:block">Tu trámite, explicado en simple</p>
+          <p className="hidden text-base text-muted-foreground sm:block">
+            Tu trámite, explicado en simple
+          </p>
         </div>
       </header>
 
