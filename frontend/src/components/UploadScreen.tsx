@@ -149,7 +149,7 @@ export function UploadScreen({
               <Upload className="size-7" aria-hidden="true" />
             </span>
             <p className="font-semibold text-foreground">Arrastra tu documento aquí</p>
-            <p className="text-base text-muted-foreground">PDF, PNG o JPG, de hasta 10 MB</p>
+            <p className="text-base text-muted-foreground">PDF, PNG o JPG, de hasta 5 MB</p>
             <BotonGrande type="button" variant="outline" className="bg-card" onClick={() => entrada.current?.click()}>
               Elegir archivo
             </BotonGrande>

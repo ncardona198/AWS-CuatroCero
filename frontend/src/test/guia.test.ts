@@ -34,13 +34,13 @@ describe("contrato de datos", () => {
 });
 
 describe("validación de archivos", () => {
-  it("acepta PDF, PNG y JPG de hasta 10 MB", () => {
+  it("acepta PDF, PNG y JPG de hasta 5 MB", () => {
     expect(validarArchivo({ name: "a.pdf", type: "application/pdf", size: TAMANO_MAXIMO_BYTES })).toBeNull();
     expect(validarArchivo({ name: "a.png", type: "image/png", size: 10 })).toBeNull();
     expect(validarArchivo({ name: "a.jpg", type: "image/jpeg", size: 10 })).toBeNull();
   });
 
-  it("rechaza archivos de más de 10 MB", () => {
+  it("rechaza archivos de más de 5 MB", () => {
     expect(
       validarArchivo({ name: "a.pdf", type: "application/pdf", size: TAMANO_MAXIMO_BYTES + 1 }),
     ).not.toBeNull();
