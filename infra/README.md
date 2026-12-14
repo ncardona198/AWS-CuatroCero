@@ -108,6 +108,43 @@ IA_PROVEEDOR=nova_api bash infra/desplegar-backend.sh   # usa NOVA_API_KEY
 IA_PROVEEDOR=bedrock   bash infra/desplegar-backend.sh   # sin clave
 ```
 
+## Monitoreo y presupuesto
+
+```bash
+bash infra/monitoreo.sh                              # $3/mes y avisos a tu correo
+EMAIL=otro@correo.com PRESUPUESTO=5 bash infra/monitoreo.sh
+```
+
+Crea o actualiza (idempotente):
+
+- **Presupuesto `cuatrocero-mensual`**: $3/mes, filtrado a los servicios del
+  proyecto (Lambda, Bedrock, ECR, CloudWatch, Amplify). Avisa por correo al
+  50 %, 80 % y 100 % del gasto real, y al 100 % del **proyectado**.
+- **Topic SNS `cuatrocero-alertas`** con suscripción por correo. Ojo: hay que
+  pulsar el enlace de confirmación del primer correo de AWS, si no las alarmas
+  no llegan (los avisos del presupuesto sí, esos van directos).
+- **6 alarmas de CloudWatch** que publican en ese topic:
+
+| Alarma | Métrica | Umbral |
+|---|---|---|
+| `c4-lambda-errores` | `Errors` | > 3 en 5 min |
+| `c4-lambda-throttles` | `Throttles` | > 0 en 5 min |
+| `c4-lambda-lento` | `Duration` p95 | > 90 s (timeout 120 s) |
+| `c4-url-4xx` | `Url4xxCount` | > 50 en 5 min |
+| `c4-bedrock-latencia` | `InvocationLatency` p95 | > 30 s |
+| `c4-bedrock-volumen` | `Invocations` | > 300 en 1 h |
+
+Todas tratan "sin datos" como OK (`notBreaching`), para que una Lambda sin
+tráfico no genere falsos positivos.
+
+Coste del monitoreo: **$0** (los 2 primeros presupuestos y las 10 primeras
+alarmas del mes son gratuitos, y el correo de SNS también).
+
+Pendiente de decidir: una **acción de presupuesto** que al 100 % adjunte una
+política IAM al rol `cuatrocero-backend-role` denegando `bedrock:InvokeModel`
+(cortacircuitos). Budgets se refresca ~3 veces al día, así que es una red de
+seguridad, no un freno en tiempo real.
+
 ## Comandos utiles
 
 ```bash
