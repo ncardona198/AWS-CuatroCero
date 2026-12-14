@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es-PE" data-letra-grande="1">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trámite Fácil — Asistente de trámites accesibles</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#contenido" class="saltar-contenido">Saltar al contenido</a>
+
+  <header class="cabecera" id="cabecera">
+    <div class="contenedor-cabecera">
+      <h1 class="logo">📖 Trámite Fácil</h1>
+      <div class="acciones-cabecera" id="acciones-cabecera"></div>
+    </div>
+  </header>
+
+  <main id="contenido">
+
+    <!-- Pantalla: Inicio -->
+    <section id="pantalla-inicio" class="pantalla activa" role="tabpanel" aria-label="Pantalla de inicio">
+      <div class="contenido-centrado">
+        <h2>Entiende tu trámite en minutos</h2>
+        <p class="subtitulo">Sube un PDF o imagen (PNG/JPG), o pega el texto del documento. Te armo una guía paso a paso en lenguaje sencillo.</p>
+
+        <div class="zona-carga" id="zona-carga">
+          <p id="texto-zona-carga">Arrastra tu archivo aquí o haz clic para elegir</p>
+          <input type="file" id="input-archivo" accept=".pdf,.png,.jpg,.jpeg" hidden>
+          <p class="tipos">Formatos: PDF, PNG, JPG · Máximo 10 MB</p>
+        </div>
+
+        <div class="separador">o pega el texto</div>
+
+        <textarea id="input-texto" rows="6" placeholder="Pega aquí el texto del trámite o documento..."></textarea>
+
+        <div class="botones-principales">
+          <button id="btn-analizar" class="btn btn-primary" disabled>Analizar documento</td>
+          <button id="btn-ejemplo" class="btn btn-secundario">Probar con un ejemplo</button>
+        </div>
+
+        <p class="texto-legal">No guardamos tus documentos. Mientras el servidor no esté conectado, usá el modo ejemplo (funciona sin internet).</p>
+      </div>
+    </section>
+
+    <!-- Pantalla: Analizando -->
+    <section id="pantalla-analizando" class="pantalla oculto" role="tabpanel" aria-label="Analizando documento">
+      <div class="contenido-centrado">
+        <div class="cargador" role="status" aria-label="Cargando"></div>
+        <p id="mensaje-carga" class="mensaje-carga" role="status" aria-live="polite">Leyendo tu documento…</p>
+        <button id="btn-cancelar" class="btn btn-secundario">Cancelar</button>
+      </div>
+    </section>
+
+    <!-- Pantalla: Guía paso a paso -->
+    <section id="pantalla-guia" class="pantalla oculto" role="tabpanel" aria-label="Guía paso a paso">
+      <div class="layout-guia">
+        <aside class="columna-progreso" id="columna-progreso">
+          <div class="tarjeta-resumen" id="tarjeta-resumen-guia">
+            <h3>Resumen general</h3>
+            <p id="texto-resumen-guia"></p>
+            <p class="tiempo" id="tiempo-guia"></p>
+          </div>
+          <nav class="lista-pasos" id="lista-pasos" aria-label="Pasos del trámite"></nav>
+        </aside>
+
+        <section class="columna-paso" id="columna-paso">
+          <header class="encabezado-paso">
+            <div class="progreso-paso">
+              <span id="contador-paso">Paso <span id="num-paso-actual">1</span> de <span id="total-pasos">1</span></span>
+              <div class="barra-progreso"><div class="relleno-progreso" id="relleno-progreso"></div></div>
+            </div>
+            <button id="btn-anterior" class="btn-icono" aria-label="Paso anterior">◀ Anterior</button>
+            <button id="btn-siguiente" class="btn-icono" aria-label="Paso siguiente">Siguiente ▶</button>
+          </header>
+
+          <article class="tarjeta-paso" id="tarjeta-paso">
+            <div class="chip-paso" id="chip-paso">Paso 1</div>
+            <h2 id="titulo-paso">Título del paso</h2>
+            <p id="explicacion-paso">Explicación del paso.</p>
+
+            <div class="caja-ejemplo" id="caja-ejemplo" hidden>
+              <p class="etiqueta-ejemplo">Ejemplo cotidiano</p>
+              <p id="texto-ejemplo"></p>
+            </div>
+
+            <div class="campo-respuesta" id="campo-respuesta" hidden>
+              <label for="input-respuesta" id="label-respuesta">Tu respuesta</label>
+              <textarea id="input-respuesta" rows="3" placeholder=""></textarea>
+              <p class="ayuda-respuesta" id="ayuda-respuesta"></p>
+            </div>
+
+            <div class="acciones-paso" id="acciones-paso">
+              <button id="btn-voz" class="btn-voz" title="Escuchar paso">🔊 Escuchar</button>
+              <button id="btn-letra-grande" class="btn-letra" title="Aumentar letra">A</button>
+            </div>
+          </article>
+
+          <div class="navegacion-inferior" id="navegacion-inferior">
+            <button id="btn-ver-resumen" class="btn btn-primary" hidden>Ver resumen final</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Pantalla: Resumen final -->
+    <section id="pantalla-resumen" class="pantalla oculto" role="tabpanel" aria-label="Resumen final">
+      <div class="contenido-centrado">
+        <h2>Hoja resumen</h2>
+        <p id="fecha-resumen"></p>
+
+        <div class="tarjeta-resumen-final">
+          <h3 id="titulo-resumen"></h3>
+          <p class="resumen-facil-final" id="resumen-facil-final"></p>
+          <p class="tiempo-final" id="tiempo-final"></p>
+
+          <ol class="lista-resumen-pasos" id="lista-resumen-pasos"></ol>
+        </div>
+
+        <div class="botones-resumen">
+          <button id="btn-copiar" class="btn btn-primary">Copiar todo</button>
+          <button id="btn-escuchar-resumen" class="btn btn-secundario">Escuchar resumen</button>
+          <button id="btn-imprimir" class="btn btn-secundario">Imprimir / PDF</button>
+          <button id="btn-empezar-nuevo" class="btn btn-texto">Empezar de nuevo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pantalla: Error -->
+    <section id="pantalla-error" class="pantalla oculto" role="alert" aria-label="Error">
+      <div class="contenido-centrado tarjeta-error">
+        <h2>No pudimos analizar el documento</h2>
+        <p id="mensaje-error"></p>
+        <div class="botones-error">
+          <button id="btn-reintentar" class="btn btn-primary">Reintentar</button>
+          <button id="btn-usar-ejemplo-error" class="btn btn-secundario">Usar ejemplo</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
