@@ -43,6 +43,45 @@ aws amplifygen3 deploy                                          # --env producti
 `VITE_API_URL` se incrusta en build, así que **cualquier cambio de URL del
 backend exige redeploy** del frontend.
 
+## Despliegue automático desde GitHub
+
+### Frontend (Amplify Gen 3 con repo conectado)
+
+Una vez conectado el repositorio, Amplify construye y publica solo:
+
+- push a `main` → entorno `production` (https://cuatrocero.amplify.app)
+- push a cualquier otra rama o pull request → entorno `preview` con su propia URL
+
+Conectar (solo la primera vez, requiere instalar la GitHub App de Amplify):
+
+```bash
+aws amplifygen3 app edit \
+  --git https://github.com/ncardona198/AWS-CuatroCero \
+  --git-branch main \
+  --root-dir frontend
+```
+
+`VITE_API_URL` sigue guardada por entorno (`aws amplifygen3 var list`), así que
+cambiar la URL del backend solo requiere `var set`; los builds siguientes ya la
+toman.
+
+### Backend (GitHub Actions)
+
+`.github/workflows/deploy-backend.yml` compila la imagen, la sube a ECR y
+actualiza la Lambda en cada push a `main` que toque `BACKEND/**`.
+
+No hay secretos en GitHub: usa OIDC. El rol `cuatrocero-github-actions` solo
+puede asumirse desde `repo:ncardona198/AWS-CuatroCero:ref:refs/heads/main`, y
+tiene permiso únicamente sobre el repo ECR y la función.
+
+Lo que el workflow **no** hace: tocar CloudFormation. Si cambia
+`infra/backend.yaml`, variables de entorno de la Lambda, memoria, CORS, etc.,
+hay que correr el script:
+
+```bash
+bash infra/desplegar-backend.sh
+```
+
 ## Comandos utiles
 
 ```bash
