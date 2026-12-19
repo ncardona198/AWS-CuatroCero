@@ -19,7 +19,8 @@ Cuenta: `518517226220`, perfil AWS `demo-cf`.
 # 1. autenticado con el perfil correcto
 export AWS_PROFILE=demo-cf
 
-# 2. despliegue completo: ECR -> docker build/push -> CloudFormation -> smoke test
+# 2. despliegue: ECR -> docker build/push -> CloudFormation (solo si cambio
+#    la infra) o update directo de la Lambda -> smoke test
 bash infra/desplegar-backend.sh
 
 # con IA real (cuando Bedrock este verificado en la cuenta)
@@ -27,10 +28,19 @@ MODO_SIMULADO=false bash infra/desplegar-backend.sh
 
 # cerrando CORS al dominio del frontend
 CORS_ORIGENES="https://cuatrocero.amplify.app" bash infra/desplegar-backend.sh
+
+# forzar update del stack de CloudFormation aunque la infra no haya cambiado
+FORZAR_CFN=1 bash infra/desplegar-backend.sh
 ```
 
 Variables opcionales: `REGION`, `STACK`, `REPO`, `TAG`, `IA_PROVEEDOR`,
-`MODO_SIMULADO`, `CORS_ORIGENES`, `MAX_MB_ARCHIVO`.
+`MODO_SIMULADO`, `CORS_ORIGENES`, `MAX_MB_ARCHIVO`, `FUNCION`, `FORZAR_CFN`.
+
+El script guarda en el tag `InfraHash` del stack una huella de
+`infra/backend.yaml` + los parametros de infra (CORS, proveedor, simulado,
+tamano maximo y la clave Nova). Si la huella no cambia, **no** corre
+`cloudformation deploy`: solo actualiza el codigo de la Lambda con la imagen
+nueva (`lambda update-function-code`), igual que hace el workflow de GitHub.
 
 ## Volver a desplegar el frontend
 
@@ -71,12 +81,15 @@ toman.
 actualiza la Lambda en cada push a `main` que toque `BACKEND/**`.
 
 No hay secretos en GitHub: usa OIDC. El rol `cuatrocero-github-actions` solo
-puede asumirse desde `repo:ncardona198/AWS-CuatroCero:ref:refs/heads/main`, y
-tiene permiso únicamente sobre el repo ECR y la función.
+puede asumirse desde `main` (acepta el claim `sub` clasico
+`repo:ncardona198/AWS-CuatroCero:ref:refs/heads/main` y la variante de GitHub
+con IDs inmutables `repo:ncardona198@<id>/AWS-CuatroCero@<id>:ref:refs/heads/main`),
+y tiene permiso únicamente sobre el repo ECR y la función.
 
 Lo que el workflow **no** hace: tocar CloudFormation. Si cambia
 `infra/backend.yaml`, variables de entorno de la Lambda, memoria, CORS, etc.,
-hay que correr el script:
+hay que correr el script (que detecta el cambio de infra y actualiza el stack;
+si solo cambio el codigo del backend, el workflow de GitHub ya basta):
 
 ```bash
 bash infra/desplegar-backend.sh
