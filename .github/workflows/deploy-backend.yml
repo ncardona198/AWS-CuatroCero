@@ -3,7 +3,9 @@ name: Deploy backend
 # Build de la imagen del backend y actualización de la Lambda en cada push a main.
 # Se autentica con OIDC (sin secretos guardados en GitHub): el rol
 # cuatrocero-github-actions solo lo puede asumir este repositorio y solo desde
-# la rama main.
+# la rama main. El trust del rol acepta las dos formas del claim `sub` que
+# emite GitHub: `repo:owner/repo:ref:refs/heads/main` y la variante con IDs
+# inmutables `repo:owner@<id>/repo@<id>:ref:refs/heads/main`.
 #
 # Para cambios de infraestructura (infra/backend.yaml) sigue haciendo falta
 # correr infra/desplegar-backend.sh, porque aquí no se toca CloudFormation.
