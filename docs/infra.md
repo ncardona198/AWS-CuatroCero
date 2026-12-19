@@ -1,23 +1,34 @@
 # Despliegue en AWS — CuatroCero
 
-Arquitectura elegida (opción A): **Amplify Gen 3** para el frontend estático y
-**Lambda + Function URL** para el backend FastAPI.
+← [README del proyecto](../README.md) · [Frontend](frontend.md) · [Backend](backend.md)
+
+Guía para desplegar y operar el proyecto en tu propia cuenta de AWS. Arquitectura:
+**Amplify Gen 3** para el frontend estático y **Lambda + Function URL** para el backend FastAPI.
 
 ```
 Navegador
-  ├── https://cuatrocero.amplify.app          (Amplify: .output/public, SPA)
-  └── https://...lambda-url.us-east-2.on.aws  (Lambda + Lambda Web Adapter)
-                                                └── Bedrock Nova Lite
+  ├── https://<tu-app>.amplify.app              (Amplify: .output/public, SPA)
+  └── https://<id>.lambda-url.<region>.on.aws   (Lambda + Lambda Web Adapter)
+                                                 └── Bedrock Nova Lite
 ```
 
-Region: **us-east-2** (la organización bloquea us-east-1 con una SCP).
-Cuenta: `518517226220`, perfil AWS `demo-cf`.
+Antes de empezar, autentica la AWS CLI con tu perfil y define tu región (los ejemplos usan
+`us-east-2`; cámbiala por la tuya si hace falta):
+
+```bash
+export AWS_PROFILE=<tu-perfil>
+export AWS_REGION=us-east-2
+```
+
+Los scripts usan valores por defecto del proyecto (`REGION=us-east-2`,
+`STACK=cuatrocero-backend`, `REPO=cuatrocero-backend`) y toman el perfil de `AWS_PROFILE`.
+Si tu cuenta o región son distintas, sobreescríbelos con variables de entorno.
 
 ## Volver a desplegar el backend
 
 ```bash
-# 1. autenticado con el perfil correcto
-export AWS_PROFILE=demo-cf
+# 1. autenticado con tu perfil
+export AWS_PROFILE=<tu-perfil>
 
 # 2. despliegue: ECR -> docker build/push -> CloudFormation (solo si cambio
 #    la infra) o update directo de la Lambda -> smoke test
@@ -27,7 +38,7 @@ bash infra/desplegar-backend.sh
 MODO_SIMULADO=false bash infra/desplegar-backend.sh
 
 # cerrando CORS al dominio del frontend
-CORS_ORIGENES="https://cuatrocero.amplify.app" bash infra/desplegar-backend.sh
+CORS_ORIGENES="https://<tu-app>.amplify.app" bash infra/desplegar-backend.sh
 
 # forzar update del stack de CloudFormation aunque la infra no haya cambiado
 FORZAR_CFN=1 bash infra/desplegar-backend.sh
@@ -42,7 +53,9 @@ tamano maximo y la clave Nova). Si la huella no cambia, **no** corre
 `cloudformation deploy`: solo actualiza el codigo de la Lambda con la imagen
 nueva (`lambda update-function-code`), igual que hace el workflow de GitHub.
 
-## Volver a desplegar el frontend
+## Despliegue manual del frontend (emergencias)
+
+El deploy normal es automático por push (ver abajo). Para forzar uno manual:
 
 ```bash
 cd frontend
@@ -57,19 +70,26 @@ backend exige redeploy** del frontend.
 
 ### Frontend (Amplify Gen 3 con repo conectado)
 
-Una vez conectado el repositorio, Amplify construye y publica solo:
+La app de Amplify (nombre `cuatrocero` en `frontend/amplify.jsonc`) se conecta al
+repositorio de GitHub con root dir `frontend`; una vez conectada, Amplify construye y
+publica solo:
 
-- push a `main` → entorno `production` (https://cuatrocero.amplify.app)
+- push a `main` → entorno `production` (`https://<tu-app>.amplify.app`)
 - push a cualquier otra rama o pull request → entorno `preview` con su propia URL
 
-Conectar (solo la primera vez, requiere instalar la GitHub App de Amplify):
+Para conectar/recrear la conexión en tu cuenta (requiere instalar la GitHub App de Amplify
+en un navegador, no se puede hacer headless):
 
 ```bash
-aws amplifygen3 app edit \
-  --git https://github.com/ncardona198/AWS-CuatroCero \
+cd frontend
+aws amplifygen3 app edit --app cuatrocero \
+  --git https://github.com/<tu-usuario>/<tu-repo> \
   --git-branch main \
   --root-dir frontend
 ```
+
+Además, `.github/workflows/frontend-ci.yml` corre `npm ci`, `npm run test` y
+`npm run build` en cada push/PR que toque `frontend/`.
 
 `VITE_API_URL` sigue guardada por entorno (`aws amplifygen3 var list`), así que
 cambiar la URL del backend solo requiere `var set`; los builds siguientes ya la
@@ -79,12 +99,16 @@ toman.
 
 `.github/workflows/deploy-backend.yml` compila la imagen, la sube a ECR y
 actualiza la Lambda en cada push a `main` que toque `BACKEND/**`.
+`.github/workflows/ci.yml` corre `uv run pytest` en cambios de `BACKEND/`.
 
-No hay secretos en GitHub: usa OIDC. El rol `cuatrocero-github-actions` solo
-puede asumirse desde `main` (acepta el claim `sub` clasico
-`repo:ncardona198/AWS-CuatroCero:ref:refs/heads/main` y la variante de GitHub
-con IDs inmutables `repo:ncardona198@<id>/AWS-CuatroCero@<id>:ref:refs/heads/main`),
-y tiene permiso únicamente sobre el repo ECR y la función.
+No hay secretos en GitHub: usa OIDC. El rol de IAM para GitHub Actions (por defecto
+`cuatrocero-github-actions`) solo puede asumirse desde `main`: acepta el claim `sub`
+clásico `repo:<owner>/<repo>:ref:refs/heads/main` y la variante de GitHub con IDs
+inmutables `repo:<owner>@<id>/<repo>@<id>:ref:refs/heads/main`. Tiene permiso
+únicamente sobre el repo ECR y la función.
+
+> En tu propia cuenta, actualiza el ARN del rol en `.github/workflows/deploy-backend.yml`
+> (`role-to-assume`) y asegúrate de que el rol y el proveedor OIDC de GitHub existan.
 
 Lo que el workflow **no** hace: tocar CloudFormation. Si cambia
 `infra/backend.yaml`, variables de entorno de la Lambda, memoria, CORS, etc.,
@@ -124,8 +148,8 @@ IA_PROVEEDOR=bedrock   bash infra/desplegar-backend.sh   # sin clave
 ## Monitoreo y presupuesto
 
 ```bash
-bash infra/monitoreo.sh                              # $3/mes y avisos a tu correo
-EMAIL=otro@correo.com PRESUPUESTO=5 bash infra/monitoreo.sh
+EMAIL=tu-correo@ejemplo.com bash infra/monitoreo.sh              # $3/mes y avisos a ese correo
+EMAIL=otro@correo.com PRESUPUESTO=5 bash infra/monitoreo.sh      # otro límite mensual
 ```
 
 Crea o actualiza (idempotente):
